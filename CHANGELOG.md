@@ -2,6 +2,18 @@
 
 ## Unreleased local development
 
+## 2.10.0 - 2026-12-29
+
+- Added **Apex Audio Cover** (`ApexAudioCover`, V3) for ACE Music V1 Flash supplied-plan covers from SheetSage2 audio scores, optional MIDI input, or edited ABC. Includes `score_mode` options `melody`, `full`, and `chords_and_bass` (rests out `V: Vocal` melody notes while keeping chord symbols including slash bass and `V: Ins`), clearer `song_mode` display label (`transcribe`, `manual`, `instrumental`, keeping internal input id `vocals` for backward compatibility), `language="auto"` resolution for the YAML `plan`, and forwarded language-mismatch warnings.
+- Added **Apex Load MIDI** (`ApexLoadMidi`, V3, with `web/apex_midi_upload.js`), **Apex MIDI to ABC** (`ApexMidiToABC`, V3), and **Apex Solfa to ABC** (`ApexSolfaToABC`, V3) with matching package metadata.
+- Hardened **Apex Audio Lyrics** (`ApexAudioLyrics`) against runaway `"oh, oh, oh..."` Whisper loops and non-speech music tails by switching from unguarded `pipeline()` to direct `model.generate()` with Whisper long-form fallback thresholds (`temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)`, `compression_ratio_threshold=1.35`, `logprob_threshold=-1.0`, `no_speech_threshold=0.6`), Unicode-safe repetition collapsing, timestamp clamping, newline-separated segment lines, language-mismatch warnings, and explicit GPU cleanup.
+
+### Validation
+
+- Passed 166 Python tests (`unittest discover -s tests`), 33 frontend tests (`node --test`, excluding unstaged `tests/test_audio_upload.mjs`), `node --check` on all 20 `web/*.js` modules, `scripts/generate_character_presets.py --check` (221 presets), Python/JSON/YAML/TOML parsing, `git diff --check`, and five-file version alignment across all 26 registered nodes.
+- Live-verified `ApexAudioCover` schema (`chords_and_bass`, `song_mode`) on ComfyUI 0.49.0 (`:8188`) and tested Whisper fallback decoding offline across `jordon.mp3`, `LightUpAgain40`, `BuantReggae`, `ChillSummer_male`, and `ApexVoice`.
+- Clean ComfyUI Manager installation, registry approval/activation, and a full end-to-end `v3` ACE Music V1 Flash audio render with `chords_and_bass` remain unverified. Separate uncommitted `apex_audio.py`, `web/apex_audio.js`, and `tests/test_audio_upload.mjs` edits were intentionally excluded from this release.
+
 ## 2.9.0 - 2026-12-18
 
 - Removed the bundled lens JPEGs. The 43 camera lens presets remain available in Apex Prompt.

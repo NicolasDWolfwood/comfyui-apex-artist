@@ -2,7 +2,7 @@
   "apex-artist-nodes": {
     "title": "Apex Artist Professional VFX Tools",
     "description": "Professional VFX and post-production nodes for ComfyUI - Advanced image processing, film grading, layer blending, and cinematic effects for creators and studios",
-    "version": "2.9.0",
+    "version": "2.10.0",
     "author": "Apex Artist",
     "repository": "https://github.com/ApexArtist/comfyui-apex-artist",
     "tags": [
@@ -40,6 +40,10 @@
       "Apex Music Video Cutaway Brief",
       "Apex Storyboard Editor",
       "Apex Storyboard Shot",
+      "Apex Audio Cover",
+      "Apex MIDI to ABC",
+      "Apex Load MIDI",
+      "Apex Solfa to ABC",
       "Apex CodecOPSD"
     ],
     "install_type": "git",

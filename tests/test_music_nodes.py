@@ -143,6 +143,212 @@ class MusicNodes(unittest.TestCase):
             self.assertEqual(opened['tracks'],project['tracks'])
             self.assertEqual((store.project_dir(project['project_id'])/'project.json').read_bytes(),original)
 
+    def test_collapse_runaway_repetitions(self):
+        loop = 'Oh, ' + 'oh, ' * 39 + 'oh'
+        cleaned, changed = lyrics.collapse_runaway_repetitions(loop)
+        self.assertTrue(changed)
+        self.assertEqual(cleaned, 'Oh, oh, oh')
+
+        uni_loop = 'Ca xeong lau, thê ơ ' + 'ờ ' * 12
+        cleaned_uni, changed_uni = lyrics.collapse_runaway_repetitions(uni_loop.strip())
+        self.assertTrue(changed_uni)
+        self.assertEqual(cleaned_uni, 'Ca xeong lau, thê ơ ờ ờ ờ')
+
+        phrase_loop = ', '.join(['I love you'] * 6)
+        cleaned_p, changed_p = lyrics.collapse_runaway_repetitions(phrase_loop)
+        self.assertTrue(changed_p)
+        self.assertEqual(cleaned_p, 'I love you, I love you')
+
+        for normal in (
+            'quick grips,',
+            'Light it up again, light it up again',
+            'Oh, oh, oh, yeah',
+        ):
+            out, did_change = lyrics.collapse_runaway_repetitions(normal)
+            self.assertFalse(did_change)
+            self.assertEqual(out, normal)
+
+    def test_normalize_whisper_language(self):
+        self.assertIsNone(lyrics.normalize_language('auto'))
+        self.assertIsNone(lyrics.normalize_language(''))
+        self.assertEqual(lyrics.normalize_language('en'), 'en')
+        self.assertEqual(lyrics.normalize_language('English'), 'en')
+        self.assertEqual(lyrics.normalize_language('Hindi'), 'hi')
+
+    def test_lyrics_node_uses_guarded_generate_and_newline_segments(self):
+        captured = {}
+
+        class FakeTensor:
+            def __init__(self, data=None):
+                self.data = data
+
+            def to(self, *args, **kwargs):
+                return self
+
+        class FakeInputs(dict):
+            input_features = FakeTensor()
+            attention_mask = FakeTensor()
+
+        class FakeTokenizer:
+            def __init__(self):
+                self.texts = {
+                    1: 'First line',
+                    2: 'Oh, oh, oh, oh, oh, oh, oh, oh',
+                    3: 'Past end',
+                    4: '   ',
+                }
+
+            def decode(self, tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False):
+                return self.texts[tokens[0]]
+
+        class FakeProcessor:
+            tokenizer = FakeTokenizer()
+
+            def __call__(self, samples, sampling_rate=16000, return_tensors='pt', **kwargs):
+                return FakeInputs(input_features=FakeTensor(), attention_mask=FakeTensor())
+
+            def get_prompt_ids(self, text, return_tensors='pt'):
+                return FakeTensor(text)
+
+        class FakeModel:
+            def __init__(self):
+                self.generation_config = types.SimpleNamespace(lang_to_id={}, decoder_start_token_id=50258)
+                self.moved_to = []
+
+            def to(self, device):
+                self.moved_to.append(str(device))
+                return self
+
+            def eval(self):
+                return self
+
+            def generate(self, feats, **kwargs):
+                captured.update(kwargs)
+                return {
+                    'segments': [[
+                        {'start': 0.0, 'end': 2.5, 'tokens': [1]},
+                        {'start': 2.5, 'end': 99.0, 'tokens': [2]},
+                        {'start': 99.0, 'end': 102.0, 'tokens': [3]},
+                        {'start': 1.0, 'end': 0.5, 'tokens': [4]},
+                    ]]
+                }
+
+        fake_model = FakeModel()
+        audio = {'waveform': torch.ones(1, 1, 16000 * 4) * 0.1, 'sample_rate': 16000}
+        fake_mm = types.SimpleNamespace(
+            get_torch_device=lambda: torch.device('cpu'),
+            free_memory=lambda *args, **kwargs: None,
+            soft_empty_cache=lambda: None,
+        )
+        fake_comfy_audio = types.SimpleNamespace(resample=lambda w, src, dst: w)
+        fake_transformers = types.SimpleNamespace(
+            AutoModelForSpeechSeq2Seq=types.SimpleNamespace(from_pretrained=lambda *a, **k: fake_model),
+            AutoProcessor=types.SimpleNamespace(from_pretrained=lambda *a, **k: FakeProcessor()),
+        )
+        with patch.object(lyrics, 'model_directory', return_value=Path('fake')), \
+                patch.dict(sys.modules, {
+                    'comfy.audio': fake_comfy_audio,
+                    'comfy.model_management': fake_mm,
+                    'transformers': fake_transformers,
+                }):
+            text, doc_raw = lyrics.ApexAudioLyrics.execute(audio=audio, language='en', device='cpu', download_if_missing=False).result
+
+        self.assertEqual(text, 'First line\nOh, oh, oh')
+        self.assertEqual(captured['temperature'], lyrics.WHISPER_TEMPERATURES)
+        self.assertEqual(captured['compression_ratio_threshold'], lyrics.COMPRESSION_RATIO_THRESHOLD)
+        self.assertEqual(captured['logprob_threshold'], lyrics.LOGPROB_THRESHOLD)
+        self.assertEqual(captured['no_speech_threshold'], lyrics.NO_SPEECH_THRESHOLD)
+        self.assertFalse(captured['condition_on_prev_tokens'])
+        self.assertEqual(captured['language'], 'en')
+        doc = json.loads(doc_raw)
+        self.assertEqual(len(doc['segments']), 2)
+        self.assertEqual(doc['segments'][1]['end'], 4.0)
+        self.assertEqual(doc['settings']['collapsed_segments'], 1)
+        self.assertEqual(fake_model.moved_to[-1], 'cpu')
+
+    def test_cover_resolves_auto_language_and_rejects_manual_auto(self):
+        cover = importlib.import_module('apex_music_tests.apex_audio_cover')
+        score = 'X:1\nM:4/4\nQ:1/4=120\nK:C\nC4|\n'
+        audio = {'waveform': torch.ones(1, 1, 16000) * 0.2, 'sample_rate': 16000}
+        stub_doc = json.dumps({
+            'detected_language': 'vi',
+            'detected_language_probability': 0.57,
+            'language_warning': '',
+            'segments': [],
+        })
+        with patch.object(cover.ApexAudioLyrics, 'execute', return_value=('Line one', stub_doc)):
+            abc, plan, out_lyrics, dur = cover.ApexAudioCover.execute(
+                score_mode='melody', vocals='transcribe', language='auto',
+                lyrics='', edited_abc=score, source_audio=audio,
+            ).result
+        self.assertIn('language: vi', plan)
+        self.assertEqual(out_lyrics, 'Line one')
+        self.assertEqual(dur, 1.0)
+        with self.assertRaises(ValueError):
+            cover.ApexAudioCover.execute(
+                score_mode='melody', vocals='manual', language='auto',
+                lyrics='Hello world', edited_abc=score, source_audio=audio,
+            )
+
+    def test_cover_chords_and_bass_keeps_chords_and_ins_rests_vocal(self):
+        cover = importlib.import_module('apex_music_tests.apex_audio_cover')
+        schema = cover.ApexAudioCover.define_schema()
+        score_input = next(inp for inp in schema.inputs if inp.id == 'score_mode')
+        self.assertEqual(score_input.options, ['melody', 'full', 'chords_and_bass'])
+        vocals_input = next(inp for inp in schema.inputs if inp.id == 'vocals')
+        self.assertEqual(vocals_input.display_name, 'song_mode')
+        self.assertEqual(vocals_input.options, ['transcribe', 'manual', 'instrumental'])
+
+        full_abc = (
+            'X:1\n'
+            'T:\n'
+            'M:4/4\n'
+            'L:1/8\n'
+            'Q:1/4=76\n'
+            'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n'
+            'V: Ins clef=treble name="Ins Melody" snm="Inst."\n'
+            'K:G\n'
+            '% Verse\n'
+            'V: Vocal\n'
+            '"G"G2 A2 B2 c2|"G/B"d2- d2 "C"[K:C]e2 z2|Z2|\n'
+            'V: Ins\n'
+            'G,4 D4|B,4 C4|Z2|\n'
+        )
+        expected_abc = (
+            'X:1\n'
+            'T:\n'
+            'M:4/4\n'
+            'L:1/8\n'
+            'Q:1/4=76\n'
+            'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n'
+            'V: Ins clef=treble name="Ins Melody" snm="Inst."\n'
+            'K:G\n'
+            '% Verse\n'
+            'V: Vocal\n'
+            '"G"z8|"G/B"z4"C"[K:C]z4|Z2|\n'
+            'V: Ins\n'
+            'G,4 D4|B,4 C4|Z2|\n'
+        )
+        self.assertEqual(cover.chords_and_ins_abc(full_abc), expected_abc)
+
+        called = {}
+
+        class FakeEncoder:
+            def generate_abc(self, waveform, rate, melody_only=True):
+                called['melody_only'] = melody_only
+                return [full_abc]
+
+        audio = {'waveform': torch.ones(1, 1, 16000) * 0.2, 'sample_rate': 16000}
+        abc, plan, out_lyrics, dur = cover.ApexAudioCover.execute(
+            score_mode='chords_and_bass', vocals='instrumental', language='en',
+            lyrics='', edited_abc='', source_audio=audio, audio_encoder=FakeEncoder(),
+        ).result
+        self.assertFalse(called['melody_only'])
+        self.assertEqual(abc, expected_abc)
+        self.assertIn('language: zxx', plan)
+        self.assertEqual(out_lyrics, '')
+        self.assertEqual(dur, 1.0)
+
 
 if __name__ == '__main__':
     unittest.main()

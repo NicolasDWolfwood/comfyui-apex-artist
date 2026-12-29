@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 ApexArtist
-NODE_VERSION = "2.9.0"
+NODE_VERSION = "2.10.0"
 
 from .apex_depth_to_normal import ApexDepthToNormal
 from .apex_layer_blend import ApexLayerBlend
@@ -14,6 +14,26 @@ from .apex_json_node import ApexJSON
 from .apex_timeline import ApexTimelineEditor
 from .apex_timeline_cut_window import ApexTimelineCutWindow
 from .apex_audio import ApexAudio
+try:
+    from .apex_audio_cover import ApexAudioCover
+except ImportError as error:
+    ApexAudioCover = None
+    print(f"Warning: the Apex Audio Cover node is unavailable in this ComfyUI version: {error}")
+try:
+    from .apex_midi_to_abc import ApexMidiToABC
+except ImportError as error:
+    ApexMidiToABC = None
+    print(f"Warning: the Apex MIDI to ABC node is unavailable in this ComfyUI version: {error}")
+try:
+    from .apex_load_midi import ApexLoadMidi
+except ImportError as error:
+    ApexLoadMidi = None
+    print(f"Warning: the Apex Load MIDI node is unavailable in this ComfyUI version: {error}")
+try:
+    from .apex_solfa_to_abc import ApexSolfaToABC
+except ImportError as error:
+    ApexSolfaToABC = None
+    print(f"Warning: the Apex Solfa to ABC node is unavailable in this ComfyUI version: {error}")
 from .apex_optional_images import ApexOptionalImages
 from .apex_audio_lyrics import ApexAudioLyrics
 from .apex_memory_cleanup import ApexMemoryCleanup
@@ -84,6 +104,10 @@ NODE_CLASS_MAPPINGS = {
     "ApexCompare": ApexCompare,
     "ApexStoryboardEditor": ApexStoryboardEditor,
     "ApexStoryboardShot": ApexStoryboardShot,
+    "ApexAudioCover": ApexAudioCover,
+    "ApexMidiToABC": ApexMidiToABC,
+    "ApexLoadMidi": ApexLoadMidi,
+    "ApexSolfaToABC": ApexSolfaToABC,
     "ApexCodecOPSDReference": ApexCodecOPSDReference,
 }
 NODE_CLASS_MAPPINGS = {name: node for name, node in NODE_CLASS_MAPPINGS.items() if node is not None}
@@ -110,6 +134,10 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ApexCompare": "Apex Compare",
     "ApexStoryboardEditor": "Apex Storyboard Editor",
     "ApexStoryboardShot": "Apex Storyboard Shot",
+    "ApexAudioCover": "Apex Audio Cover",
+    "ApexMidiToABC": "Apex MIDI to ABC",
+    "ApexLoadMidi": "Apex Load MIDI",
+    "ApexSolfaToABC": "Apex Solfa to ABC",
     "ApexCodecOPSDReference": "Apex CodecOPSD",
 }
 
